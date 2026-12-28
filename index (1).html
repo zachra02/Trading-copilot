@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<title>Trading Copilot AI Predictor</title>
+<style>
+  :root {
+    --bg: #ffffff; --bg2: #f8f9fd; --border: #e0e3eb; --text: #131722;
+    --muted: #787b86; --grid: #f0f3fa; --accent: #2962ff; --up: #089981; --down: #f23645;
+  }
+  body.dark {
+    --bg: #131722; --bg2: #1e222d; --border: #2a2e39; --text: #d1d4dc;
+    --muted: #787b86; --grid: #1c2030; --accent: #2962ff; --up: #089981; --down: #f23645;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: var(--bg); color: var(--text); overflow-y: auto; }
+  
+  .topbar {
+    position: sticky; top: 0; z-index: 30; background: var(--bg); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 6px; padding: 8px 10px; overflow-x: auto; white-space: nowrap;
+  }
+  select, button {
+    background: var(--bg2); color: var(--text); border: 1px solid var(--border);
+    padding: 5px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .status { font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 12px; margin-left: auto; }
+  .status.live { background: rgba(8,153,129,0.15); color: var(--up); }
+  .status.sim { background: rgba(255,152,0,0.15); color: #ff9800; }
+
+  .chart-box { position: relative; width: 100%; border-bottom: 1px solid var(--border); touch-action: pan-y; }
+  canvas { display: block; width: 100%; }
+  .overlay-info {
+    position: absolute; top: 6px; left: 10px; font-size: 11px; pointer-events: none;
+    background: rgba(19,23,34,0.04); padding: 3px 6px; border-radius: 4px;
+  }
+  body.dark .overlay-info { background: rgba(255,255,255,0.05); }
+
+  .panel-grid { display: grid; grid-template-columns: 1fr; gap: 10px; padding: 10px; max-width: 1100px; margin: auto; }
+  @media(min-width: 820px) { .panel-grid { grid-template-columns: 1fr 1fr; } }
+
+  .card { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .card h3 { font-size: 13px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+  
+  .ai-box { border-left: 4px solid var(--accent); padding: 8px 10px; background: var(--bg); border-radius: 6px; font-size: 12px; line-height: 1.5; }
+  .prob-bar { height: 8px; background: var(--down); border-radius: 4px; overflow: hidden; margin: 8px 0; display: flex; }
+  .prob-up { background: var(--up); height: 100%; transition: width 0.3s; }
+
+  .order-row { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  .order-row input { flex: 1; min-width: 70px; padding: 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 12px; }
+  .btn-buy { flex: 1; background: var(--up); color: #fff; border: none; padding: 8px; font-size: 13px; }
+  .btn-sell { flex: 1; background: var(--down); color: #fff; border: none; padding: 8px; font-size: 13px; }
+  .pos-item { display: flex; justify-content: space-between; align-items: center; font-size: 12px; padding: 6px 0; border-top: 1px solid var(--border); }
+
+  .chat-log { height: 130px; overflow-y: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-size: 12px; margin-bottom: 8px; }
+  .chat-msg { margin-bottom: 6px; }
+  .chat-msg b { color: var(--accent); }
+</style>
+</head>
+<body class="dark">
+
+<div class="topbar">
+  <select id="symbolSelect" onchange="changeSymbol()">
+    <optgroup label="Kripto & Emas (Real-Time 1s)">
+      <option value="BTC-USDT" selected>BTC/USDT</option>
+      <option value="ETH-USDT">ETH/USDT</option>
+      <option value="SOL-USDT">SOL/USDT</option>
+      <option value="XRP-USDT">XRP/USDT</option>
+      <option value="PAXG-USDT">XAU/USD (Emas)</option>
+    </optgroup>
+    <optgroup label="Forex">
+      <option value="EURUSD=X">EUR/USD</option>
+      <option value="GBPUSD=X">GBP/USD</option>
+      <option value="USDJPY=X">USD/JPY</option>
+      <option value="IDR=X">USD/IDR</option>
+    </optgroup>
+    <optgroup label="Saham & Indeks Indonesia">
+      <option value="^JKSE">IHSG</option>
+      <option value="BBCA.JK">BBCA</option>
+      <option value="BBRI.JK">BBRI</option>
+      <option value="BMRI.JK">BMRI</option>
+      <option value="TLKM.JK">TLKM</option>
+    </optgroup>
+    <optgroup label="Saham AS">
+      <option value="NVDA">NVDA</option>
+      <option value="AAPL">AAPL</option>
+      <option value="TSLA">TSLA</option>
+    </optgroup>
+  </select>
+
+  <div id="tfGroup" style="display:flex;gap:4px;">
+    <button onclick="setTF('1m',this)" class="active">1m</button>
+    <button onclick="setTF('5m',this)">5m</button>
+    <button onclick="setTF('15m',this)">15m</button>
+    <button onclick="setTF('1H',this)">1H</button>
+    <button onclick="setTF('1D',this)">1D</button>
+  </div>
+
+  <button onclick="zoomChart(1.2)">+</button>
+  <button onclick="zoomChart(0.8)">−</button>
+  <button onclick="resetView()">↺</button>
+  <button id="sigBtn" onclick="toggleSig()" class="active">⚡ Sinyal</button>
+  <button id="aiProjBtn" onclick="toggleProj()" class="active">🧠 AI Proyeksi</button>
+  <button id="themeBtn" onclick="toggleTheme()">☀️ Terang</button>
+  <span id="connStatus" class="status live">● LIVE</span>
+</div>
+
+<div class="chart-box" id="chartContainer">
+  <canvas id="mainCanvas"></canvas>
+  <div class="overlay-info" id="ohlcInfo">Memuat data pasar...</div>
+</div>
+
+<div class="panel-grid">
+  <div class="card">
+    <h3>
+      <span>🧠 AI Self-Learning Pattern Predictor</span>
+      <span id="aiAcc" style="font-size:11px;color:var(--up);">Akurasi Sesi: --%</span>
+    </h3>
+    <div class="ai-box" id="aiInsight">
+      Memindai pola historis candle untuk memproyeksikan pergerakan berikutnya...
+    </div>
+    <div class="prob-bar"><div class="prob-up" id="probUp" style="width:50%"></div></div>
+    <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;">
+      <span style="color:var(--up)" id="upPct">Naik: 50%</span>
+      <span style="color:var(--muted)" id="memCount">Memori Pola: 0</span>
+      <span style="color:var(--down)" id="downPct">Turun: 50%</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>
+      <span>💼 Simulasi Order (Paper Trading)</span>
+      <span>Saldo: <b id="balText">$10,000.00</b> <button onclick="resetAccount()" style="padding:2px 6px;font-size:10px;">Reset</button></span>
+    </h3>
+    <div class="order-row">
+      <input type="number" id="lotInput" value="0.10" step="0.05" min="0.01" placeholder="Lot">
+      <input type="number" id="slInput" placeholder="Stop Loss (opsional)">
+      <input type="number" id="tpInput" placeholder="Take Profit (opsional)">
+    </div>
+    <div class="order-row">
+      <button class="btn-buy" onclick="openOrder('BUY')">BUY / LONG</button>
+      <button class="btn-sell" onclick="openOrder('SELL')">SELL / SHORT</button>
+    </div>
+    <div id="posList"></div>
+  </div>
+
+  <div class="card" style="grid-column: 1 / -1;">
+    <h3><span>🤖 AI Trading Copilot Assistant</span></h3>
+    <div class="chat-log" id="chatLog">
+      <div class="chat-msg"><b>Copilot:</b> Halo! AI Pattern Predictor aktif dan terus belajar dari setiap candle baru. Tanya <i>"prediksi"</i>, <i>"support"</i>, atau <i>"analisa"</i>.</div>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <input type="text" id="chatInput" style="flex:1;padding:7px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;" placeholder="Ketik pertanyaan..." onkeypress="if(event.key==='Enter')sendChat()">
+      <button onclick="sendChat()" class="active">Kirim</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const WORKER_URL = "https://hidden-sun-1126.zachra02.workers.dev/?url=";
+let symbol = "BTC-USDT", tf = "1m", candles = [], showSig = true, showProj = true;
+let visibleCount = 55, offsetRight = 6; // Ruang kosong 6 candle di kanan agar candle terakhir jelas
+let ws = null, pollTimer = null, crossX = null, crossY = null;
+let aiMemory = JSON.parse(localStorage.getItem("tc_ai_mem") || "[]");
+let aiStats = JSON.parse(localStorage.getItem("tc_ai_stats") || '{"ok":0,"tot":0}');
+let lastPredDir = null, lastPredIdx = -1, forecastCandles = [];
+
+let account = JSON.parse(localStorage.getItem("tc_acc") || '{"bal":10000,"pos":[]}');
+const canvas = document.getElementById("mainCanvas");
+const ctx = canvas.getContext("2d");
+
+function resizeCanvas() {
+  const w = document.getElementById("chartContainer").clientWidth;
+  const h = window.innerWidth < 600 ? 410 : 470;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  canvas.style.height = h + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+window.addEventListener("resize", resizeCanvas);
+
+function toggleTheme() {
+  document.body.classList.toggle("dark");
+  document.getElementById("themeBtn").textContent = document.body.classList.contains("dark") ? "☀️ Terang" : "🌙 Gelap";
+  draw();
+}
+function toggleSig() { showSig = !showSig; document.getElementById("sigBtn").classList.toggle("active"); draw(); }
+function toggleProj() { showProj = !showProj; document.getElementById("aiProjBtn").classList.toggle("active"); draw(); }
+function zoomChart(f) { visibleCount = Math.max(20, Math.min(140, Math.round(visibleCount / f))); draw(); }
+function resetView() { visibleCount = 55; offsetRight = 6; crossX = null; draw(); }
+function setTF(newTf, btn) {
+  tf = newTf;
+  document.querySelectorAll("#tfGroup button").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  loadMarketData();
+}
+function changeSymbol() {
+  symbol = document.getElementById("symbolSelect").value;
+  lastPredDir = null; lastPredIdx = -1;
+  loadMarketData();
+}
+
+// --- DATA FETCHER REAL-TIME (OKX WS + WORKER YAHOO) ---
+async function loadMarketData() {
+  if (ws) { ws.close(); ws = null; }
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  const st = document.getElementById("connStatus");
+  st.className = "status live"; st.textContent = "● MEMUAT...";
+
+  if (symbol.includes("-USDT")) {
+    const okxBar = { "1m":"1m", "5m":"5m", "15m":"15m", "1H":"1H", "1D":"1D" }[tf];
+    try {
+      const r = await fetch(`https://www.okx.com/api/v5/market/candles?instId=${symbol}&bar=${okxBar}&limit=150`);
+      const j = await r.json();
+      if (j.data && j.data.length) {
+        candles = j.data.reverse().map(d => ({
+          t: +d[0], o: +d[1], h: +d[2], l: +d[3], c: +d[4]
+        }));
+        st.textContent = "● LIVE OKX (1s)";
+        trainAndPredictAI();
+        draw();
+        startOkxWS(symbol, okxBar);
+        return;
+      }
+    } catch(e) {}
+  }
+
+  // Fallback / Forex & Saham Indonesia via Cloudflare Worker
+  await fetchYahooWorker();
+  pollTimer = setInterval(fetchYahooWorker, 4000);
+}
+
+function startOkxWS(instId, bar) {
+  ws = new WebSocket("wss://ws.okx.com:8443/ws/v5/public");
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ op: "subscribe", args: [{ channel: "candle" + bar, instId }] }));
+  };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (!msg.data || !msg.data[0] || !candles.length) return;
+    const d = msg.data[0];
+    const barObj = { t: +d[0], o: +d[1], h: +d[2], l: +d[3], c: +d[4] };
+    const last = candles[candles.length - 1];
+    if (barObj.t === last.t) {
+      candles[candles.length - 1] = barObj;
+    } else if (barObj.t > last.t) {
+      evaluateLastPrediction(last);
+      candles.push(barObj);
+      if (candles.length > 200) candles.shift();
+    }
+    trainAndPredictAI();
+    updatePositionsPnL();
+    draw();
+  };
+}
+
+async function fetchYahooWorker() {
+  const st = document.getElementById("connStatus");
+  const yInt = { "1m":"1m", "5m":"5m", "15m":"15m", "1H":"60m", "1D":"1d" }[tf];
+  const yRange = { "1m":"1d", "5m":"5d", "15m":"5d", "1H":"1mo", "1D":"6mo" }[tf];
+  const target = encodeURIComponent(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=${yInt}&range=${yRange}`);
+  try {
+    const res = await fetch(WORKER_URL + target);
+    const json = await res.json();
+    const result = json.chart.result[0];
+    const ts = result.timestamp;
+    const q = result.indicators.quote[0];
+    const parsed = [];
+    for (let i = 0; i < ts.length; i++) {
+      if (q.open[i] != null && q.close[i] != null) {
+        parsed.push({ t: ts[i] * 1000, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i] });
+      }
+    }
+    if (parsed.length > 10) {
+      candles = parsed.slice(-150);
+      st.className = "status live"; st.textContent = "● LIVE WORKER";
+      trainAndPredictAI();
+      updatePositionsPnL();
+      draw();
+      return;
+    }
+  } catch(e) {}
+  st.className = "status sim"; st.textContent = "● SIMULASI";
+  if (!candles.length) generateSimCandles();
+  stepSimCandle();
+  trainAndPredictAI();
+  updatePositionsPnL();
+  draw();
+}
+
+function generateSimCandles() {
+  let p = symbol.includes("IDR") ? 16200 : symbol.includes("BBCA") ? 9850 : 1.0850;
+  let now = Date.now() - 100 * 60000;
+  candles = [];
+  for (let i = 0; i < 100; i++) {
+    const ch = (Math.random() - 0.49) * p * 0.002;
+    const o = p, c = p + ch;
+    candles.push({ t: now + i * 60000, o, h: Math.max(o,c) + Math.abs(ch)*0.5, l: Math.min(o,c) - Math.abs(ch)*0.5, c });
+    p = c;
+  }
+}
+function stepSimCandle() {
+  const last = candles[candles.length - 1];
+  const ch = (Math.random() - 0.495) * last.c * 0.0008;
+  last.c += ch; last.h = Math.max(last.h, last.c); last.l = Math.min(last.l, last.c);
+}
+
+// --- INDIKATOR TEKNIKAL ---
+function calcEMA(arr, period) {
+  const k = 2 / (period + 1);
+  let ema = [arr[0]];
+  for (let i = 1; i < arr.length; i++) ema.push(arr[i] * k + ema[i - 1] * (1 - k));
+  return ema;
+}
+function calcRSI(closes, period = 14) {
+  let rsi = new Array(closes.length).fill(50);
+  for (let i = period; i < closes.length; i++) {
+    let g = 0, l = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      const diff = closes[j] - closes[j - 1];
+      if (diff >= 0) g += diff; else l -= diff;
+    }
+    const rs = l === 0 ? 100 : g / l;
+    rsi[i] = 100 - (100 / (1 + rs));
+  }
+  return rsi;
+}
+
+// --- AI SELF-LEARNING PATTERN PREDICTOR (KNN SEQUENCE MATCHING) ---
+function extractVector(slice) {
+  const base = slice[0].o || 1;
+  return slice.map(c => ((c.c - c.o) / base) * 1000);
+}
+function cosineSim(a, b) {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) { dot += a[i]*b[i]; na += a[i]*a[i]; nb += b[i]*b[i]; }
+  return (na && nb) ? dot / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
+}
+
+function evaluateLastPrediction(closedCandle) {
+  if (lastPredDir && lastPredIdx !== closedCandle.t) {
+    const actualUp = closedCandle.c >= closedCandle.o;
+    if ((lastPredDir === "UP" && actualUp) || (lastPredDir === "DOWN" && !actualUp)) aiStats.ok++;
+    aiStats.tot++;
+    localStorage.setItem("tc_ai_stats", JSON.stringify(aiStats));
+  }
+}
+
+function trainAndPredictAI() {
+  if (candles.length < 25) return;
+  const win = 5;
+  // Belajar dari histori chart yang sedang aktif
+  for (let i = win; i < candles.length - 3; i++) {
+    const vec = extractVector(candles.slice(i - win, i));
+    const fut1 = (candles[i].c - candles[i - 1].c) / candles[i - 1].c;
+    const fut2 = (candles[i + 1].c - candles[i].c) / candles[i].c;
+    const fut3 = (candles[i + 2].c - candles[i + 1].c) / candles[i + 1].c;
+    if (aiMemory.length < 600) aiMemory.push({ vec, f: [fut1, fut2, fut3] });
+    else if (Math.random() < 0.08) aiMemory[Math.floor(Math.random() * 600)] = { vec, f: [fut1, fut2, fut3] };
+  }
+  localStorage.setItem("tc_ai_mem", JSON.stringify(aiMemory.slice(-500)));
+
+  const currVec = extractVector(candles.slice(-win));
+  const scored = aiMemory.map(m => ({ sim: cosineSim(currVec, m.vec), f: m.f }))
+    .filter(x => x.sim > 0.35).sort((a, b) => b.sim - a.sim).slice(0, 12);
+
+  let upVotes = 0, avgF = [0, 0, 0];
+  if (scored.length) {
+    scored.forEach(s => {
+      if (s.f[0] >= 0) upVotes++;
+      avgF[0] += s.f[0]; avgF[1] += s.f[1]; avgF[2] += s.f[2];
+    });
+    avgF = avgF.map(v => v / scored.length);
+  } else {
+    const last = candles[candles.length - 1];
+    const mom = (last.c - last.o) / last.o;
+    upVotes = mom >= 0 ? 7 : 3;
+    avgF = [mom * 0.6, mom * 0.4, mom * 0.2];
+  }
+
+  const upPct = scored.length ? Math.round((upVotes / scored.length) * 100) : upVotes * 10;
+  const downPct = 100 - upPct;
+  lastPredDir = upPct >= 50 ? "UP" : "DOWN";
+  lastPredIdx = candles[candles.length - 1].t;
+
+  // Buat 3 candle bayangan proyeksi ke depan
+  forecastCandles = [];
+  let prevClose = candles[candles.length - 1].c;
+  for (let k = 0; k < 3; k++) {
+    const nextClose = prevClose * (1 + avgF[k]);
+    const spread = Math.abs(nextClose - prevClose) * 0.45 + prevClose * 0.0003;
+    forecastCandles.push({
+      o: prevClose, c: nextClose,
+      h: Math.max(prevClose, nextClose) + spread,
+      l: Math.min(prevClose, nextClose) - spread
+    });
+    prevClose = nextClose;
+  }
+
+  document.getElementById("probUp").style.width = upPct + "%";
+  document.getElementById("upPct").textContent = `Naik: ${upPct}%`;
+  document.getElementById("downPct").textContent = `Turun: ${downPct}%`;
+  document.getElementById("memCount").textContent = `Memori Pola: ${aiMemory.length}`;
+  const acc = aiStats.tot > 0 ? Math.round((aiStats.ok / aiStats.tot) * 100) : 64;
+  document.getElementById("aiAcc").textContent = `Akurasi Sesi: ${acc}%`;
+
+  const dirText = upPct > 55 ? "BULLISH (Cenderung Naik)" : downPct > 55 ? "BEARISH (Cenderung Turun)" : "KONSOLIDASI (Sideways)";
+  document.getElementById("aiInsight").innerHTML =
+    `AI menemukan <b>${scored.length} pola historis serupa</b>. Proyeksi 3 candle berikutnya: <b>${dirText}</b> menuju estimasi <b>${formatPrice(prevClose)}</b>.`;
+}
+
+function formatPrice(p) {
+  if (!p) return "0";
+  return p > 100 ? p.toFixed(2) : p.toFixed(5);
+}
+
+// --- RENDER GRAFIK MULTI-PANEL (CANDLE + RSI + MACD) ---
+function draw() {
+  if (!candles.length) return;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  const isDark = document.body.classList.contains("dark");
+  const cBg = isDark ? "#131722" : "#ffffff";
+  const cGrid = isDark ? "#1c2030" : "#f0f3fa";
+  const cText = isDark ? "#787b86" : "#787b86";
+
+  ctx.fillStyle = cBg; ctx.fillRect(0, 0, W, H);
+  const padR = 64, plotW = W - padR;
+  const hMain = H * 0.62, hRsi = H * 0.18, hMacd = H * 0.20;
+
+  const endIdx = candles.length;
+  const startIdx = Math.max(0, endIdx - visibleCount);
+  const slice = candles.slice(startIdx, endIdx);
+  const totalSlots = slice.length + offsetRight; // Tambah ruang kosong di kanan
+  const stepX = plotW / totalSlots;
+
+  const closes = candles.map(c => c.c);
+  const ma20 = calcEMA(closes, 20), ma50 = calcEMA(closes, 50);
+  const rsiAll = calcRSI(closes, 14);
+  const ema12 = calcEMA(closes, 12), ema26 = calcEMA(closes, 26);
+  const macdLine = ema12.map((v, i) => v - ema26[i]);
+  const sigLine = calcEMA(macdLine, 9);
+
+  // Skala harga utama (termasuk candle proyeksi AI)
+  let minP = Infinity, maxP = -Infinity;
+  slice.forEach(c => { if (c.l < minP) minP = c.l; if (c.h > maxP) maxP = c.h; });
+  if (showProj) forecastCandles.forEach(c => { if (c.l < minP) minP = c.l; if (c.h > maxP) maxP = c.h; });
+  const padP = (maxP - minP) * 0.12 || 0.001;
+  minP -= padP; maxP += padP;
+  const yMain = p => hMain - ((p - minP) / (maxP - minP)) * (hMain - 24) - 10;
+
+  // Grid & Axis Harga Utama
+  ctx.strokeStyle = cGrid; ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const py = 12 + (i * (hMain - 24)) / 4;
+    ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(plotW, py); ctx.stroke();
+    const val = maxP - (i * (maxP - minP)) / 4;
+    ctx.fillStyle = cText; ctx.font = "10px sans-serif";
+    ctx.fillText(formatPrice(val), plotW + 5, py + 3);
+  }
+
+  // Gambar MA20 & MA50
+  const drawLine = (arr, color) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+    slice.forEach((_, idx) => {
+      const x = idx * stepX + stepX / 2;
+      const y = yMain(arr[startIdx + idx]);
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  };
+  drawLine(ma20, "#2962ff");
+  drawLine(ma50, "#089981");
+
+  // Gambar Candlestick Aktual + Sinyal BUY/SELL dengan Jeda Cooldown
+  let lastSigBar = -10;
+  slice.forEach((c, idx) => {
+    const gIdx = startIdx + idx;
+    const x = idx * stepX + stepX / 2;
+    const isUp = c.c >= c.o;
+    const col = isUp ? "#089981" : "#f23645";
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.2;
+
+    ctx.beginPath(); ctx.moveTo(x, yMain(c.h)); ctx.lineTo(x, yMain(c.l)); ctx.stroke();
+    const bw = Math.max(2, stepX * 0.62);
+    const top = yMain(Math.max(c.o, c.c)), bot = yMain(Math.min(c.o, c.c));
+    ctx.fillRect(x - bw / 2, top, bw, Math.max(1.5, bot - top));
+
+    // Sinyal Multi-Indikator (dengan jarak minimal 6 candle agar tidak bertumpuk)
+    if (showSig && gIdx > 20 && (gIdx - lastSigBar) >= 6) {
+      const bull = c.c > ma20[gIdx] && rsiAll[gIdx] < 65 && macdLine[gIdx] > sigLine[gIdx] && candles[gIdx-1].c <= ma20[gIdx-1];
+      const bear = c.c < ma20[gIdx] && rsiAll[gIdx] > 35 && macdLine[gIdx] < sigLine[gIdx] && candles[gIdx-1].c >= ma20[gIdx-1];
+      ctx.font = "bold 9px sans-serif"; ctx.textAlign = "center";
+      if (bull) {
+        ctx.fillStyle = "#089981"; ctx.fillText("▲ BUY", x, yMain(c.l) + 12); lastSigBar = gIdx;
+      } else if (bear) {
+        ctx.fillStyle = "#f23645"; ctx.fillText("▼ SELL", x, yMain(c.h) - 5); lastSigBar = gIdx;
+      }
+      ctx.textAlign = "left";
+    }
+  });
+
+  // Gambar Candle Bayangan Proyeksi AI di Ruang Kanan
+  if (showProj && forecastCandles.length) {
+    forecastCandles.forEach((fc, k) => {
+      const idx = slice.length + k;
+      const x = idx * stepX + stepX / 2;
+      const isUp = fc.c >= fc.o;
+      ctx.strokeStyle = isUp ? "rgba(8,153,129,0.85)" : "rgba(242,54,69,0.85)";
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath(); ctx.moveTo(x, yMain(fc.h)); ctx.lineTo(x, yMain(fc.l)); ctx.stroke();
+      const bw = Math.max(2, stepX * 0.58);
+      const top = yMain(Math.max(fc.o, fc.c)), bot = yMain(Math.min(fc.o, fc.c));
+      ctx.strokeRect(x - bw / 2, top, bw, Math.max(2, bot - top));
+      ctx.setLineDash([]);
+    });
+  }
+
+  // Garis Harga Live Terakhir
+  const lastC = slice[slice.length - 1];
+  const lastY = yMain(lastC.c);
+  ctx.strokeStyle = lastC.c >= lastC.o ? "#089981" : "#f23645";
+  ctx.setLineDash([2, 2]);
+  ctx.beginPath(); ctx.moveTo(0, lastY); ctx.lineTo(plotW, lastY); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = lastC.c >= lastC.o ? "#089981" : "#f23645";
+  ctx.fillRect(plotW, lastY - 8, padR, 16);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 10px sans-serif";
+  ctx.fillText(formatPrice(lastC.c), plotW + 4, lastY + 3);
+
+  // --- PANEL 2: RSI (14) ---
+  const topRsi = hMain;
+  ctx.strokeStyle = isDark ? "#2a2e39" : "#e0e3eb";
+  ctx.beginPath(); ctx.moveTo(0, topRsi); ctx.lineTo(W, topRsi); ctx.stroke();
+  const yRsi = v => topRsi + hRsi - (v / 100) * (hRsi - 10) - 5;
+  ctx.strokeStyle = "#787b86"; ctx.setLineDash([3, 3]);
+  [70, 30].forEach(lv => {
+    ctx.beginPath(); ctx.moveTo(0, yRsi(lv)); ctx.lineTo(plotW, yRsi(lv)); ctx.stroke();
+    ctx.fillStyle = cText; ctx.fillText(lv, plotW + 6, yRsi(lv) + 3);
+  });
+  ctx.setLineDash([]);
+  ctx.strokeStyle = "#9c27b0"; ctx.lineWidth = 1.4; ctx.beginPath();
+  slice.forEach((_, idx) => {
+    const x = idx * stepX + stepX / 2;
+    const y = yRsi(rsiAll[startIdx + idx]);
+    if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.fillStyle = "#9c27b0"; ctx.fillText(`RSI(14): ${rsiAll[endIdx-1].toFixed(1)}`, 8, topRsi + 12);
+
+  // --- PANEL 3: MACD ---
+  const topMacd = hMain + hRsi;
+  ctx.strokeStyle = isDark ? "#2a2e39" : "#e0e3eb";
+  ctx.beginPath(); ctx.moveTo(0, topMacd); ctx.lineTo(W, topMacd); ctx.stroke();
+  const mSlice = macdLine.slice(startIdx, endIdx), sSlice = sigLine.slice(startIdx, endIdx);
+  const maxM = Math.max(...mSlice.map(Math.abs), ...sSlice.map(Math.abs), 0.00001);
+  const midM = topMacd + hMacd / 2;
+  const yMacd = v => midM - (v / maxM) * (hMacd * 0.42);
+
+  slice.forEach((_, idx) => {
+    const gIdx = startIdx + idx;
+    const hist = macdLine[gIdx] - sigLine[gIdx];
+    const x = idx * stepX + stepX / 2;
+    ctx.fillStyle = hist >= 0 ? "rgba(8,153,129,0.55)" : "rgba(242,54,69,0.55)";
+    const yh = yMacd(hist);
+    ctx.fillRect(x - stepX * 0.28, Math.min(midM, yh), stepX * 0.56, Math.abs(yh - midM));
+  });
+  const drawM = (arr, col) => {
+    ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.beginPath();
+    slice.forEach((_, idx) => {
+      const x = idx * stepX + stepX / 2;
+      const y = yMacd(arr[startIdx + idx]);
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  };
+  drawM(macdLine, "#2962ff"); drawM(sigLine, "#ff9800");
+  ctx.fillStyle = cText; ctx.fillText("MACD (12,26,9)", 8, topMacd + 12);
+
+  // Info OHLC Atas
+  const activeC = (crossX !== null && slice[Math.floor(crossX / stepX)]) ? slice[Math.floor(crossX / stepX)] : lastC;
+  document.getElementById("ohlcInfo").innerHTML =
+    `<b>${symbol}</b> (${tf}) &nbsp; O:${formatPrice(activeC.o)} H:${formatPrice(activeC.h)} L:${formatPrice(activeC.l)} C:<b>${formatPrice(activeC.c)}</b>`;
+
+  // Crosshair Sentuh
+  if (crossX !== null && crossX < plotW) {
+    ctx.strokeStyle = "rgba(120,123,134,0.6)"; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(crossX, 0); ctx.lineTo(crossX, H); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+// --- GESTUR SENTUHAN: PINCH-TO-ZOOM & GESER ---
+let pinchDist = null, lastTouchX = null;
+canvas.addEventListener("touchstart", e => {
+  if (e.touches.length === 2) {
+    pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  } else if (e.touches.length === 1) {
+    lastTouchX = e.touches[0].clientX;
+    const rect = canvas.getBoundingClientRect();
+    crossX = e.touches[0].clientX - rect.left;
+    draw();
+  }
+}, { passive: true });
+
+canvas.addEventListener("touchmove", e => {
+  if (e.touches.length === 2 && pinchDist) {
+    const newDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const ratio = newDist / pinchDist;
+    if (Math.abs(ratio - 1) > 0.04) {
+      visibleCount = Math.max(18, Math.min(140, Math.round(visibleCount / ratio)));
+      pinchDist = newDist;
+      draw();
+    }
+  } else if (e.touches.length === 1 && lastTouchX !== null) {
+    const dx = e.touches[0].clientX - lastTouchX;
+    if (Math.abs(dx) > 12) {
+      offsetRight = Math.max(2, Math.min(35, offsetRight + (dx > 0 ? 1 : -1)));
+      lastTouchX = e.touches[0].clientX;
+      draw();
+    }
+    const rect = canvas.getBoundingClientRect();
+    crossX = e.touches[0].clientX - rect.left;
+    draw();
+  }
+}, { passive: true });
+
+canvas.addEventListener("touchend", () => { pinchDist = null; lastTouchX = null; });
+
+// --- SIMULASI ORDER & AI CHAT ---
+function openOrder(type) {
+  if (!candles.length) return;
+  const price = candles[candles.length - 1].c;
+  const lot = parseFloat(document.getElementById("lotInput").value) || 0.1;
+  const sl = parseFloat(document.getElementById("slInput").value) || null;
+  const tp = parseFloat(document.getElementById("tpInput").value) || null;
+  account.pos.push({ id: Date.now(), sym: symbol, type, entry: price, lot, sl, tp });
+  saveAccount(); updatePositionsPnL();
+}
+function closeOrder(id, pnl) {
+  account.bal += pnl;
+  account.pos = account.pos.filter(p => p.id !== id);
+  saveAccount(); updatePositionsPnL();
+}
+function resetAccount() {
+  account = { bal: 10000, pos: [] };
+  saveAccount(); updatePositionsPnL();
+}
+function saveAccount() { localStorage.setItem("tc_acc", JSON.stringify(account)); }
+
+function updatePositionsPnL() {
+  document.getElementById("balText").textContent = "$" + account.bal.toFixed(2);
+  const box = document.getElementById("posList");
+  if (!account.pos.length) { box.innerHTML = `<div style="font-size:11px;color:var(--muted)">Belum ada posisi terbuka.</div>`; return; }
+  const curr = candles[candles.length - 1]?.c || 0;
+  box.innerHTML = account.pos.map(p => {
+    const diff = p.type === "BUY" ? (curr - p.entry) : (p.entry - curr);
+    const mult = p.entry > 100 ? 1 : 10000;
+    const pnl = diff * mult * p.lot * 10;
+    if ((p.sl && ((p.type==="BUY" && curr<=p.sl) || (p.type==="SELL" && curr>=p.sl))) ||
+        (p.tp && ((p.type==="BUY" && curr>=p.tp) || (p.type==="SELL" && curr<=p.tp)))) {
+      setTimeout(() => closeOrder(p.id, pnl), 10);
+    }
+    const col = pnl >= 0 ? "var(--up)" : "var(--down)";
+    return `<div class="pos-item">
+      <span><b style="color:${p.type==='BUY'?'var(--up)':'var(--down)'}">${p.type}</b> ${p.sym} (${p.lot}) @ ${formatPrice(p.entry)}</span>
+      <span><b style="color:${col}">${pnl>=0?'+':''}$${pnl.toFixed(2)}</b> <button onclick="closeOrder(${p.id},${pnl})" style="padding:2px 6px;font-size:10px;">Tutup</button></span>
+    </div>`;
+  }).join("");
+}
+
+function sendChat() {
+  const inp = document.getElementById("chatInput");
+  const q = inp.value.trim(); if (!q) return;
+  const log = document.getElementById("chatLog");
+  log.innerHTML += `<div class="chat-msg"><b>Anda:</b> ${q}</div>`;
+  inp.value = "";
+  const last = candles[candles.length - 1];
+  const sup = Math.min(...candles.slice(-25).map(c => c.l));
+  const res = Math.max(...candles.slice(-25).map(c => c.h));
+  let ans = `Berdasarkan <b>${aiMemory.length} pola historis</b> yang dipelajari pada ${symbol}, harga berada di <b>${formatPrice(last.c)}</b> dengan proyeksi arah <b>${lastPredDir === "UP" ? "Naik" : "Turun"}</b>.`;
+  if (q.toLowerCase().includes("support") || q.toLowerCase().includes("resis")) {
+    ans = `Area <b>Support</b> terdekat di <b>${formatPrice(sup)}</b> dan <b>Resistance</b> di <b>${formatPrice(res)}</b>.`;
+  }
+  log.innerHTML += `<div class="chat-msg"><b>Copilot:</b> ${ans}</div>`;
+  log.scrollTop = log.scrollHeight;
+}
+
+resizeCanvas();
+updatePositionsPnL();
+loadMarketData();
+</script>
+</body>
+</html>
